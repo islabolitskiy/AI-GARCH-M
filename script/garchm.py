@@ -21,6 +21,9 @@ MEAN = {'const': ['mu'], 'mlag': ['mu', 'l1'], 'mcon': ['mu', 'l0'],
         'sign': ['mu', 'l1', 'l2'], 'ai': ['mu', 'l1', 'l2', 'lk']}
 SCALE = {'mu': 0.01, 'l0': 0.02, 'l1': 0.02, 'l2': 0.02, 'lk': 0.05, 'phi': 0.02, 'psi': 0.01,
          'om': 0.005, 'a': 0.01, 'g': 0.02, 'b': 0.005}
+# Slot 6 is shared by two mutually exclusive mean specifications (see core.c).
+IX['phi_neg'] = IX['psi']
+SCALE['phi_neg'] = SCALE['phi']
 QGRID = np.round(np.arange(0.01, 0.1001, 0.005), 4)
 NO_KAPPA = -99.0
 
@@ -65,7 +68,7 @@ def simulate(z, p, kappa=NO_KAPPA, vtype=0, s2init=None):
     p = np.ascontiguousarray(p, float)
     n = len(z)
     if s2init is None:
-        if vtype == 0:
+        if vtype != 1:
             s2init = p[IX['om']] / max(1 - p[IX['a']] - 0.5 * p[IX['g']] - p[IX['b']], 1e-3)
         else:
             s2init = np.exp(p[IX['om']] / (1 - p[IX['b']]))
@@ -86,14 +89,14 @@ class Spec:
             if f == 'mu':
                 b.append((-1, 1))
             elif f == 'om':
-                b.append((1e-7, 10 * d.s2init) if self.vtype == 0 else (-3, 3))
+                b.append((1e-7, 10 * d.s2init) if self.vtype != 1 else (-3, 3))
             elif f == 'a':
-                b.append((0.0, 0.6) if self.vtype == 0 else (-1, 1))
+                b.append((0.0, 0.6) if self.vtype != 1 else (-1, 1))
             elif f == 'g':
-                b.append((0.0, 0.8) if self.vtype == 0 else (-1, 1))
+                b.append((0.0, 0.8) if self.vtype != 1 else (-1, 1))
             elif f == 'b':
                 b.append((0.0, 0.9999))
-            elif f == 'phi':
+            elif f in ('phi', 'phi_neg'):
                 b.append((-0.9, 0.9))
             else:
                 b.append((-5, 5))
@@ -102,7 +105,7 @@ class Spec:
     def default(self, d):
         p = np.zeros(NP)
         p[IX['mu']] = np.mean(d.r)
-        if self.vtype == 0:
+        if self.vtype != 1:
             p[IX['om']], p[IX['a']], p[IX['b']] = 0.02 * d.s2init, 0.08, 0.88
             if 'g' in self.free:
                 p[IX['a']], p[IX['g']] = 0.02, 0.12
@@ -113,6 +116,10 @@ class Spec:
 
 def spec(mean, var, extra=()):
     V, vt = VAR[var]
+    if 'phi_neg' in extra:
+        if var != 'gjr' or 'psi' in extra or 'phi' not in extra:
+            raise ValueError('Separate reversal slopes require GJR, phi and no psi')
+        vt = 2
     return Spec(mean, MEAN[mean] + list(extra) + V, vt)
 
 
@@ -306,7 +313,7 @@ def inference(res, d, nw_lags=None):
         nw_lags = int(np.floor(4 * (T / 100) ** (2 / 9)))
     Bn = B.copy()
     for l in range(1, nw_lags + 1):
-        G = S[l:].T @ S[:-l]
+        G = np.einsum('ti,tj->ij', S[l:], S[:-l])
         Bn += (1 - l / (nw_lags + 1)) * (G + G.T)
     res['cov_bw'] = Hi @ B @ Hi
     res['cov_nw'] = Hi @ Bn @ Hi
@@ -435,7 +442,7 @@ def two_step(d, var, qs=(0.01, 0.025, 0.05, 0.10), extra=(), qgrid=None, s1=None
     return out
 
 
-def returns(index, end=None, path='../data/returns.csv'):
+def returns(index, end=None, path='inputs/returns.csv'):
     import pandas as pd
     df = pd.read_csv(path, parse_dates=['date'])
     if end is not None:
