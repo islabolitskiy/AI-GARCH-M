@@ -19,7 +19,7 @@ def grid(r, var):
 if __name__ == '__main__':
     path = 'results/panel_robust.pkl'
     res = pickle.load(open(path, 'rb')) if os.path.exists(path) else {}
-    df = pd.read_csv('../data/returns.csv', parse_dates=['date'])
+    df = pd.read_csv('inputs/returns.csv', parse_dates=['date'])
     for var in sys.argv[1:] or ['garch', 'gjr', 'egarch']:
         for m in MARKETS:
             s = df[['date', m]].dropna()

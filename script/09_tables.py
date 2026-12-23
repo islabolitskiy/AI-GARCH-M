@@ -52,12 +52,17 @@ def supp_table(caption, colspec, head, rows, note):
 
 # ---------------------------------------------------------------- main text
 
+def table1_aic(fit, model):
+    # The estimated threshold adds one parameter to the second-step QML count.
+    return -2 * fit['logL'] + 2 * (fit['k'] + int(model in ('ai025', 'ai05')))
+
+
 def table1(E):
     rows = ['\\multicolumn{7}{l}{\\textit{Panel A. Fit}} \\\\']
     for lab, k in [('No premium', 'const'), ('GARCH-M, $\\lambda_1\\sigma_{t-1}^2$', 'mlag'),
                    ('GARCH-M, $\\lambda_0\\sigma_t^2$', 'mcon'), ('Sign-asymmetric ($\\lambda_\\kappa=0$)', 'sign'),
                    ('AI-GARCH-M, $q=2.5\\%$', 'ai025'), ('AI-GARCH-M, $q=5\\%$', 'ai05')]:
-        rows.append(lab + ' & ' + ' & '.join(f"${E['fam'][v][k]['logL']:.2f}$ & ${E['fam'][v][k]['aic']:.2f}$"
+        rows.append(lab + ' & ' + ' & '.join(f"${E['fam'][v][k]['logL']:.2f}$ & ${table1_aic(E['fam'][v][k], k):.2f}$"
                                              for v in VARS) + ' \\\\')
     rows.append('\\midrule \\multicolumn{7}{l}{\\textit{Panel B. Estimates (sandwich standard errors)}} \\\\')
     for lab, k, n in [('$\\lambda_1$, sign-asymmetric', 'sign', 'l1'), ('$\\lambda_2$, sign-asymmetric', 'sign', 'l2'),
@@ -65,9 +70,10 @@ def table1(E):
                       ('$\\lambda_0$, GARCH-M ($\\sigma_t^2$)', 'mcon', 'l0')]:
         rows.append(lab + ' & ' + ' & '.join(' & '.join(coef(E['fam'][v][k], n)) for v in VARS) + ' \\\\')
     pers = []
+    c = pd.read_csv('results/persistence.csv').set_index('model').loc['sign', 'c']
     for v in VARS:
         p = E['fam'][v]['sign']['p']
-        x = p[IX['b']] if v == 'egarch' else p[IX['a']] + p[IX['g']] / 2 + p[IX['b']]
+        x = p[IX['b']] if v == 'egarch' else p[IX['a']] + p[IX['g']] * c + p[IX['b']]
         pers.append(f'\\multicolumn{{2}}{{c}}{{${x:.3f}$}}')
     rows.append('Persistence, sign-asymmetric & ' + ' & '.join(pers) + ' \\\\')
     head = ['& \\multicolumn{2}{c}{GARCH} & \\multicolumn{2}{c}{GJR} & \\multicolumn{2}{c}{EGARCH} \\\\ '
@@ -75,12 +81,13 @@ def table1(E):
             'Mean equation & $\\log L$ & AIC & $\\log L$ & AIC & $\\log L$ & AIC \\\\ \\midrule']
     note = ('Daily log returns (\\%), 4 January 2000--30 October 2026, $T=6747$. Gaussian QML; in the '
             'sign-asymmetric and AI-GARCH-M models the state indicators are fixed at their step 1 values (Section 3). '
-            'Persistence is $\\alpha+\\gamma/2+\\beta$ for GARCH and GJR and $\\beta$ for EGARCH. '
+            'The AIC counts the estimated threshold $\\hat\\kappa_q$ as one additional parameter in AI-GARCH-M. '
+            'Persistence is $\\alpha+\\gamma\\hat c+\\beta$ for GARCH and GJR (Proposition 1, $\\hat c=0.571$ for GJR) and $\\beta$ for EGARCH. '
             '$^{***}$, $^{**}$, $^{*}$: significance at 1\\%, 5\\%, 10\\%.')
     return table('table*', 'S\\&P 500: model comparison and price-of-variance estimates', 'lrrrrrr', head, rows, note, 'tab:sp')
 
 
-def table2(EE):
+def table2(EE, PB):
     rows = []
     for index in INDICES:
         E = EE[index]
@@ -89,7 +96,8 @@ def table2(EE):
             b2, s2 = coef(E['fam'][v]['sign'], 'l2')
             k1, sk1 = coef(E['fam'][v]['ai025'], 'lk')
             k2, sk2 = coef(E['fam'][v]['ai05'], 'lk')
-            sup, p, _, _ = boot_p(index, v)
+            pos = MARKETS.index(index)
+            sup, p = PB[v]['sup'][pos], PB[v]['p'][pos]
             full = two['enc'][ENC_FULL[v]]
             rows.append(f"{NAME[index] if j == 0 else ''} & {VNAME[v]} & {b2} & ${two['lr_l2']:.2f}$ & {k1} & {k2} & "
                         f"${sup:.2f}$ & ${p:.3f}$ & ${two['enc']['phi']['W_l2'][1]:.3f}$ & ${full['W_l2'][1]:.3f}$ & "
@@ -105,9 +113,9 @@ def table2(EE):
     note = ('$\\hat\\lambda_2$: sign-asymmetric model; LR: test of $\\lambda_2=0$ against the GARCH-M with lagged variance '
             '($\\chi^2_1$ 5\\% critical value 3.84). $\\hat\\lambda_\\kappa^{q}$: AI-GARCH-M at tail level $q$; sandwich '
             'standard errors in parentheses. sup-LR: maximum of $\\mathrm{LR}(q)$ over $q\\in\\{1\\%,1.5\\%,\\dots,10\\%\\}$; '
-            '$p_{\\text{boot}}$: null-imposed residual bootstrap rerunning both steps ($B=999$ for the S\\&P 500, 499 otherwise). '
+            '$p_{\\text{boot}}$: marginal $p$-values from the joint residual bootstrap of Table 3. '
             'Last three columns: robust Wald $p$-values in the encompassing mean equation (3), for $\\lambda_2$ when only the '
-            'reversal term $\\phi\\varepsilon_{t-1}$ is added, and for $\\lambda_2$ and $\\lambda_\\kappa$ ($q=5\\%$) when '
+            'reversal term $\\phi\\varepsilon_{t-1}$ is added, and for $\\lambda_2$ (sign model) and $\\lambda_\\kappa$ (AI, $q=5\\%$) when '
             '$\\lambda_0\\sigma_t^2$, $\\phi\\varepsilon_{t-1}$ and $\\psi\\varepsilon_{t-1}^2$ are all added (under GARCH, '
             '$\\sigma_t^2$ is a linear combination of $1$, $\\varepsilon_{t-1}^2$ and $\\sigma_{t-1}^2$, so $\\lambda_0$ is dropped).')
     return table('table*', 'Downside and extreme loss terms across indices and variance equations', 'llrrrrrrrrr',
@@ -116,9 +124,9 @@ def table2(EE):
 
 def nw_var(x, L=5):
     x = x - x.mean()
-    v = x @ x / len(x)
+    v = np.sum(x * x) / len(x)
     for l in range(1, L + 1):
-        v += 2 * (1 - l / (L + 1)) * (x[l:] @ x[:-l]) / len(x)
+        v += 2 * (1 - l / (L + 1)) * np.sum(x[l:] * x[:-l]) / len(x)
     return v
 
 
@@ -179,7 +187,7 @@ def tab_b9(OO):
             'for all days and excluding 2020. $p_{CW}$: one-sided \\citet{clark2007approximately} $p$-values against the '
             'prevailing mean ($\\bar r$) and against the nested model (GARCH-M for the sign-asymmetric model, the '
             'sign-asymmetric model for AI-GARCH-M). $\\Delta$QLIKE: mean QLIKE loss ($\\log\\sigma_t^2+r_t^2/\\sigma_t^2$) '
-            'relative to GJR with constant mean, $\\times100$; DM: Diebold--Mariano $t$-statistic (Newey--West, 5 lags), '
+            'relative to GJR with constant mean, $\\times100$; DM: \\citet{diebold1995comparing} $t$-statistic (Newey--West, 5 lags), '
             'negative values favour the row model. The last two rows of each panel compare variance equations with a constant mean.')
     return supp_table('Out-of-sample forecasts for the U.S. indices, 2010--2026 (GJR variance)', 'llrrrrrr', head, rows, note)
 
@@ -228,7 +236,7 @@ OOS_NOTE = ('Expanding window from January 2010, parameters re-estimated every 2
             'for all days and excluding 2020 for the sign-asymmetric model. $p_{CW}$: one-sided \\citet{clark2007approximately} '
             '$p$-values against the prevailing mean ($\\bar r$) and against the nested model (GARCH-M for the sign-asymmetric '
             'model, the sign-asymmetric model for AI-GARCH-M). Pooled Clark--West: the adjusted loss differentials, scaled by '
-            'the variance of returns, are averaged across indices on each date and tested with Newey--West standard errors; '
+            'the variance of returns, are averaged across indices on each date and tested with \\citet{newey1987simple} standard errors; '
             'the last row excludes the four U.S. indices.')
 
 
@@ -236,7 +244,7 @@ def table4(OO):
     head = ['& & \\multicolumn{4}{c}{Sign-asymmetric} & \\multicolumn{2}{c}{AI-GARCH-M, $q=5\\%$} & Variance \\\\ '
             '\\cmidrule(lr){3-6}\\cmidrule(lr){7-8}',
             OOS_HEAD + ' & DM \\\\ \\midrule']
-    note = (OOS_NOTE + ' DM: Diebold--Mariano $t$-statistic (Newey--West, 5 lags) for the QLIKE loss of GARCH relative to '
+    note = (OOS_NOTE + ' DM: \\citet{diebold1995comparing} $t$-statistic (Newey--West, 5 lags) for the QLIKE loss of GARCH relative to '
             'GJR, both with constant mean, where QLIKE is $\\log\\hat\\sigma_t^2+r_t^2/\\hat\\sigma_t^2$; positive values favour GJR; the count row gives the number of indices with $t>1.96$.')
     tex = table('table*', 'Out-of-sample one-day-ahead forecasts, 2010--2026 (GJR variance)', 'lrrrrrrrr',
                 head, oos_rows(OO, 'gjr'), note, 'tab:oos')
@@ -276,7 +284,7 @@ def tab_b1(E):
                                                 for v, k in cols) + ' \\\\')
     head = [' & ' + ' & '.join(f'\\multicolumn{{2}}{{c}}{{{VNAME[v]}}}' for v in VARS) + ' \\\\',
             ' & ' + ' & '.join('Sign' if k == 'sign' else 'AI, $q=5\\%$' for _, k in cols) + ' \\\\ \\midrule']
-    note = (f"Bollerslev--Wooldridge sandwich standard errors in parentheses, Newey--West (Bartlett kernel, "
+    note = (f"Bollerslev--Wooldridge sandwich standard errors in parentheses, \\citet{{newey1987simple}} (Bartlett kernel, "
             f"{E['fam']['garch']['sign']['nw_lags']} lags) in brackets; both hold the state indicators at their step 1 values. "
             'EGARCH: $\\log\\sigma_t^2=\\omega+\\beta\\log\\sigma_{t-1}^2+\\alpha(|z_{t-1}|-\\mathbb{E}|z|)+\\gamma z_{t-1}$. '
             'Stars refer to the sandwich standard errors.')
@@ -338,7 +346,7 @@ def tab_b4(EE):
     rows.pop()
     head = ['Index & Var. & Model & Skew. & Ex.kurt. & $Q_{z}(10)$ & $Q_{z}(20)$ & $Q_{z^2}(20)$ & Sign bias & '
             'Joint EN \\\\ \\midrule']
-    note = ('Standardized residuals $\\hat z_t$. $Q$: Ljung--Box $p$-values. Sign bias: robust $t$-statistic on '
+    note = ('Standardized residuals $\\hat z_t$. $Q$: \\citet{ljung1978measure} $p$-values. Sign bias: robust $t$-statistic on '
             '$\\mathbb{I}\\{\\hat z_{t-1}<0\\}$ in the \\citet{engle1993measuring} regression of $\\hat z_t^2$; Joint EN: '
             '$p$-value of the joint sign- and size-bias test.')
     return supp_table('Residual diagnostics', 'lllrrrrrrr', head, rows, note)
@@ -457,8 +465,8 @@ def tab_c2():
     note = ('300 replications per cell. DGP: GARCH-M ($\\mu=0$, $\\lambda_1=0.1$, $\\omega=0.05$, $\\alpha=0.05$, '
             '$\\beta=0.85$); thresholds estimated from the standardized residuals of the fitted model. Empirical: sample '
             '$q$-quantile. EVT (ours): GPD fitted to the 10\\% largest values of $-\\hat z_t$ with shape fixed at the GEV '
-            'estimate from 21-day block maxima. GPD: unconstrained fit \\citep{mcneil2000estimation}. Hill: Hill/Weissman '
-            'estimator with the same 10\\% of order statistics. Student-$t$: quantile of a location-scale Student-$t$ fitted '
+            'estimate from 21-day block maxima. GPD: unconstrained fit \\citep{mcneil2000estimation}. Hill: quantile extrapolated from the \\citet{hill1975simple} '
+            'tail index estimate with the same 10\\% of order statistics. Student-$t$: quantile of a location-scale Student-$t$ fitted '
             'by ML. The last three columns vary the block length and the exceedance cutoff $u$.')
     return supp_table('Threshold estimators: RMSE (bias in parentheses) of $\\hat\\kappa_q$', 'lll' + 'r' * len(methods),
                       head, rows, note)
@@ -541,10 +549,15 @@ def table_panel(EP):
     l2p = np.array([EP[m]['two']['gjr']['enc']['phi']['sign']['p'][IX['l2']] for m in MARKETS])
     pp = np.array([EP[m]['two']['gjr']['enc']['phi']['W_l2'][1] for m in MARKETS])
     lk = np.array([EP[m]['fam']['gjr']['ai025']['p'][IX['lk']] for m in MARKETS])
-    sig = sum(EP[m]['two']['gjr']['lr_l2'] > 3.841 and l2[i] > 0 for i, m in enumerate(MARKETS))
+    def pval(f, name):
+        return f['pval'][f['spec'].free.index(name)]
+    p2 = np.array([pval(EP[m]['fam']['gjr']['sign'], 'l2') for m in MARKETS])
+    pk = np.array([pval(EP[m]['fam']['gjr']['ai025'], 'lk') for m in MARKETS])
     rows.append(f"Mean & ${l2.mean():.3f}$ & & ${l2p.mean():.3f}$ & ${np.mean(d2):+.3f}$ & ${lk.mean():.3f}$ & & & \\\\")
-    rows.append(f"Positive (significant) & {int((l2 > 0).sum())} ({sig}) & & {int((l2p > 0).sum())} ({int(((l2p > 0) & (pp < 0.05)).sum())}) & & "
-                f"{int((lk > 0).sum())} & " + ' & '.join(f"{int((PB[v]['p'] < 0.05).sum())}" for v in VARS) + ' \\\\')
+    rows.append(f"Positive & {sum(l2 > 0)} & & {sum(l2p > 0)} & & {sum(lk > 0)} & & & \\\\")
+    rows.append(f"Positive, $p<0.05$ & {sum((l2 > 0) & (p2 < .05))} & & {sum((l2p > 0) & (pp < .05))} & & "
+                f"{sum((lk > 0) & (pk < .05))} & & & \\\\")
+    rows.append("sup-LR, $p<0.05$ & & & & & & " + ' & '.join(str(sum(PB[v]['p'] < .05)) for v in VARS) + ' \\\\')
     rows.append('Pooled sup-LR & & & & & & ' + ' & '.join(f"${PB[v]['pool']:.2f}$ $({PB[v]['p_pool']:.3f})$" for v in VARS) + ' \\\\')
     rows.append('Tail level of the maximum & & & & & & ' + ' & '.join(f"${100 * PB[v]['q_pool']:g}\\%$" for v in VARS) + ' \\\\')
     head = ['& \\multicolumn{5}{c}{GJR variance} & \\multicolumn{3}{c}{sup-LR ($p_{\\text{boot}}$)} \\\\',
@@ -552,11 +565,11 @@ def table_panel(EP):
             'Index & $\\hat\\lambda_2$ & LR & $\\hat\\lambda_2\\mid\\phi$ & $\\Delta\\hat\\lambda_2$ & $\\hat\\lambda_\\kappa^{2.5\\%}$ & GARCH & GJR & EGARCH \\\\ \\midrule']
     note = (f"$\\hat\\lambda_2$: sign-asymmetric model, sandwich standard errors in parentheses; LR: test of $\\lambda_2=0$; "
             f"$\\hat\\lambda_2\\mid\\phi$: the same coefficient when the reversal term $\\phi\\varepsilon_{{t-1}}$ is added to the mean equation, "
-            f"with stars from the robust Wald test; $\\Delta\\hat\\lambda_2$: change of $\\hat\\lambda_2$ when the extreme loss term "
+            f"holding the first-step indicators fixed; $\\Delta\\hat\\lambda_2$: change of $\\hat\\lambda_2$ when the extreme loss term "
             f"($q=2.5\\%$) is added; $\\hat\\lambda_\\kappa^{{2.5\\%}}$: AI-GARCH-M. sup-LR over $q\\in\\{{1\\%,1.5\\%,\\dots,10\\%\\}}$ "
             f"with $p$-values from a joint null-imposed bootstrap that resamples whole dates across markets ({PB['garch']['B']}, "
             f"{PB['gjr']['B']} and {PB['egarch']['B']} draws). Pooled sup-LR: maximum over $q$ of the sum of $\\mathrm{{LR}}(q)$ "
-            "across the 20 markets. In the row Positive (significant) the sup-LR columns give the number of indices with $p<0.05$. "
+            "across the 20 markets. Stars and coefficient counts use two-sided sandwich Wald tests before rounding. "
             "$^{*}$, $^{**}$, $^{***}$: significance at 10\\%, 5\\% and 1\\%.")
     tex = table('table*', 'International evidence: 20 stock indices, 2000--2026', 'lrrrrrrrr', head, rows, note, 'tab:panel')
     return tex.replace('\\small', '\\scriptsize\\setlength{\\tabcolsep}{2.5pt}'), PB
@@ -634,7 +647,7 @@ def numbers(EE, OO, S, R):
         for v in VARS:
             sup, p, cv, B = boot_p(index, v)
             size = np.mean([r['lr_0.05'] > 3.841 for r in B['rows']])
-            L.append(f'{index} {v}: sup-LR={sup:.2f}, p={p:.3f}, cv95={cv:.2f}, null rejection of pointwise LR(5%)={size:.3f}')
+            L.append(f'{index} {v} (separate bootstrap, not Tables 2 and 3): sup-LR={sup:.2f}, p={p:.3f}, cv95={cv:.2f}, null rejection of pointwise LR(5%)={size:.3f}')
     for v in ('garch', 'gjr'):
         D = [o for k, o in S.items() if k[0] == 'SPX' and k[1] == v and k[2].startswith('drop')]
         yrs = [k[2][4:] for k in S if k[0] == 'SPX' and k[1] == v and k[2].startswith('drop')]
@@ -659,16 +672,17 @@ def numbers(EE, OO, S, R):
 
 def panel_numbers(EP, PB):
     import pandas as pd
-    df = pd.read_csv('../data/returns.csv')
+    df = pd.read_csv('inputs/returns.csv')
     ac = np.array([np.corrcoef(df[m].dropna().values[1:], df[m].dropna().values[:-1])[0, 1] for m in MARKETS])
     L = []
     for v in VARS:
         l2 = np.array([EP[m]['fam'][v]['sign']['p'][IX['l2']] for m in MARKETS])
         l2p = np.array([EP[m]['two'][v]['enc']['phi']['sign']['p'][IX['l2']] for m in MARKETS])
         pp = np.array([EP[m]['two'][v]['enc']['phi']['W_l2'][1] for m in MARKETS])
-        lr = np.array([EP[m]['two'][v]['lr_l2'] for m in MARKETS])
+        fits = [EP[m]['fam'][v]['sign'] for m in MARKETS]
+        p2 = np.array([f['pval'][f['spec'].free.index('l2')] for f in fits])
         d = np.array([EP[m]['fam'][v]['ai025']['p'][IX['l2']] for m in MARKETS]) - l2
-        sig = lr > 3.841
+        sig = p2 < .05
         P = PB[v]
         L.append(f"Panel {v}: l2>0 {int((l2 > 0).sum())}, sig+ {int((sig & (l2 > 0)).sum())}, sig- {int((sig & (l2 < 0)).sum())}; "
                  f"corr(l2, AC1)={np.corrcoef(l2, ac)[0, 1]:.2f}; l2|phi>0 {int((l2p > 0).sum())}, sig5% {int(((l2p > 0) & (pp < .05)).sum())}, "
@@ -681,7 +695,7 @@ def panel_numbers(EP, PB):
 
 
 if __name__ == '__main__':
-    out = '../paper/tables'
+    out = '../tables'
     os.makedirs(out, exist_ok=True)
     EE = {i: load(f'results/estimates_{i}.pkl') for i in INDICES}
     OO = {m: oos_stats(m) for m in MARKETS}
@@ -689,7 +703,7 @@ if __name__ == '__main__':
     R = load('results/replication.pkl')
     EP = {m: load(f'results/estimates_{m}.pkl') for m in MARKETS}
     tab_p, PB = table_panel(EP)
-    T = dict(tab1=table1(EE['SPX']), tab2=table2(EE), tab3=tab_p, tab4=table4(OO),
+    T = dict(tab1=table1(EE['SPX']), tab2=table2(EE, PB), tab3=tab_p, tab4=table4(OO),
              tabB1=tab_b1(EE['SPX']), tabB2=tab_b2(EE), tabB3=tab_b3(EE), tabB4=tab_b4(EE), tabB5=tab_b5(S),
              tabB6=tab_b6(EE['SPX']), tabB7=tab_b7(EP), tabB8=tab_b8(PB), tabB9=tab_b9(OO),
              tabC1=tab_c1(), tabC2=tab_c2(), tabD1=tab_d1(R))

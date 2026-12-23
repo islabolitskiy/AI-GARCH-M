@@ -17,7 +17,7 @@ CHUNK = 20
 
 
 def null_models(var):
-    df = pd.read_csv('../data/returns.csv', parse_dates=['date']).set_index('date')
+    df = pd.read_csv('inputs/returns.csv', parse_dates=['date']).set_index('date')
     Z = pd.DataFrame(index=df.index, columns=MARKETS, dtype=float)
     out = {}
     for m in MARKETS:
@@ -71,7 +71,7 @@ if __name__ == '__main__':
     todo = [b for b in range(B) if b not in res['draws']]
     for k in range(0, len(todo), CHUNK):
         batch = todo[k:k + CHUNK]
-        for b, g in zip(batch, Parallel(n_jobs=-1)(delayed(draw)(b, res['nulls'], res['Z'], var) for b in batch)):
+        for b, g in zip(batch, Parallel(n_jobs=int(os.environ.get('JOBS', '-1')))(delayed(draw)(b, res['nulls'], res['Z'], var) for b in batch)):
             res['draws'][b] = g
         os.makedirs('results', exist_ok=True)
         pickle.dump(res, open(path, 'wb'))
